@@ -3,42 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pocket Print — Bluetooth test</title>
+<title>Pocket Print — Photo printer</title>
 <style>
-*{box-sizing:border-box}body{font-family:system-ui,sans-serif;line-height:1.5;background:#f4f3ef;color:#252622;margin:0}main{max-width:520px;margin:0 auto;padding:28px 20px}h1{font-size:2.4rem;letter-spacing:-.07em;margin:0}h2{font-size:1.12rem;margin:0 0 10px}p{margin:0 0 16px}.muted{color:#64665f}.card{background:white;border:1px solid #dedfd7;border-radius:18px;padding:20px;margin-top:18px}button{border:1px solid #d0d2c9;background:white;padding:14px;border-radius:12px;width:100%;font:inherit;font-weight:650;color:inherit;margin-top:8px;cursor:pointer}button.primary{background:#242925;color:white;border-color:#242925}button:disabled{opacity:.45;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f3ef;border-radius:10px;padding:12px;font:12px/1.55 ui-monospace,monospace;min-height:100px}.status{font-weight:650}
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;line-height:1.5;background:#f4f3ef;color:#252622;margin:0}main{max-width:520px;margin:0 auto;padding:28px 20px}h1{font-size:2.4rem;letter-spacing:-.07em;margin:0}h2{font-size:1.12rem;margin:0 0 10px}p{margin:0 0 16px}.muted{color:#64665f}.card{background:white;border:1px solid #dedfd7;border-radius:18px;padding:20px;margin-top:18px}button{border:1px solid #d0d2c9;background:white;padding:14px;border-radius:12px;width:100%;font:inherit;font-weight:650;color:inherit;margin-top:8px;cursor:pointer}button.primary{background:#242925;color:white;border-color:#242925}button:disabled{opacity:.45;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f3ef;border-radius:10px;padding:12px;font:12px/1.55 ui-monospace,monospace;min-height:100px}.status{font-weight:650;margin-bottom:8px}label{display:block;font-weight:600;margin-top:14px}select,input[type=file],textarea{width:100%;font:inherit;margin-top:8px;border:1px solid #d0d2c9;border-radius:10px;padding:11px;background:white;color:inherit}input[type=range]{width:100%;accent-color:#242925}canvas{display:block;width:100%;max-width:384px;height:auto;background:#fff;image-rendering:pixelated;margin:auto}#preview{padding:15px;background:#dedfd8;border-radius:12px;margin:16px 0 8px;overflow:hidden}summary{cursor:pointer;font-weight:600;padding:6px 0}details{margin-top:12px}progress{width:100%;accent-color:#242925}#photoMessage{margin:8px 0;font-size:.9rem;color:#64665f}[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
 <h1>Pocket Print</h1>
-<p class="muted">Bluetooth &amp; test print · Phomemo M02 · v0.2</p>
+<p class="muted">Photo printer · Phomemo M02 · v0.3</p>
 <section class="card">
-<h2>Find your printer</h2>
-<p>Switch on your M02 and close the official Phomemo app. Open this page in Bluefy on iPhone or Chrome on Mac.</p>
+<h2>Printer</h2>
 <p class="status" id="status" role="status">Checking browser support…</p>
-<button id="printScan" class="primary">Find printer for printing</button>
+<button id="printScan" class="primary">Connect printer</button>
+<button id="disconnect" disabled>Disconnect</button>
+<details><summary>Connection troubleshooting</summary>
+<p>Close the official Phomemo app. Use Bluefy on iPhone or Chrome on Mac.</p>
 <button id="scan">Scan for all Bluetooth devices</button>
 <button id="named">Scan for M02 / Phomemo</button>
 <button id="connect" disabled>Connect to selected device</button>
-<button id="disconnect" disabled>Disconnect</button>
+<button id="service" disabled>Find printing service</button></details>
 </section>
 <section class="card">
-<h2>Test print</h2>
-<p>Find the printer’s printing service, then send a short test strip. No photos required.</p>
-<button id="service" disabled>Find printing service</button>
-<button id="test" class="primary" disabled>Print test strip</button>
+<h2>Photo</h2>
+<label for="imageFile">Choose an image</label><input type="file" id="imageFile" accept="image/*">
+<details><summary>Import from Shortcut</summary><textarea id="encoded" rows="2" placeholder="Paste encoded image here" aria-label="Encoded image"></textarea><button id="importEncoded">Import image</button></details>
+<p id="photoMessage" role="status">Choose a photo to preview it.</p>
+<div id="photoControls" hidden>
+<div id="preview"><canvas id="photoCanvas" width="384" height="1" aria-label="Black and white print preview"></canvas></div>
+<label for="mode">Image style</label><select id="mode"><option value="dither">Photo — dithered</option><option value="mono">Line art — black and white</option></select>
+<label for="brightness">Brightness <span id="brightnessValue">0</span></label><input id="brightness" type="range" min="-80" max="80" value="0">
+<label for="contrast">Contrast <span id="contrastValue">0</span></label><input id="contrast" type="range" min="-60" max="100" value="0">
+<button id="resetImage">Reset adjustments</button>
+</div>
+<button id="printPhoto" class="primary" disabled>Print photo</button>
+<progress id="progress" max="100" value="0" hidden aria-label="Print progress"></progress>
 </section>
 <section class="card">
+<details><summary>Diagnostics &amp; test print</summary>
+<p class="muted">Prints are sent only when you press a print button. All photo processing takes place on this device.</p>
+<button id="test" disabled>Print test strip</button>
 <h2>Diagnostic log</h2>
-<p class="muted">Printing only happens when you tap Print test strip. Diagnostics remain on this device.</p>
 <pre id="log" role="log" aria-live="polite"></pre>
-<button id="copy">Copy diagnostic log</button>
+<button id="copy">Copy diagnostic log</button></details>
 </section>
 </main>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
-let device = null, busy = false, writer = null;
+let device = null, busy = false, writer = null, original = null, photoRaster = null, loadingPhoto = false;
 const SERVICE = "0000ff00-0000-1000-8000-00805f9b34fb";
 const WRITE = "0000ff02-0000-1000-8000-00805f9b34fb";
 const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
@@ -55,6 +68,8 @@ function refresh() {
   el('disconnect').disabled = busy || !linked();
   el('service').disabled = busy || !linked() || !isM02();
   el('test').disabled = busy || !linked() || !writer || !isM02();
+  el('printPhoto').disabled = busy || loadingPhoto || !linked() || !writer || !isM02() || !photoRaster;
+  for(const id of ['imageFile','encoded','importEncoded','mode','brightness','contrast','resetImage'])el(id).disabled=busy||loadingPhoto;
 }
 async function scan(named, printing=false) {
   if (busy) return;
@@ -75,7 +90,7 @@ async function scan(named, printing=false) {
   } catch(e) { log(errorText(e)); el('status').textContent = 'Discovery failed'; }
   finally { busy = false; refresh(); }
 }
-el('printScan').onclick = () => scan(false,true);
+el('printScan').onclick = async () => { await scan(false,true); if(!isM02() || el('status').textContent==='Discovery failed')return; await el('connect').onclick(); if(linked())await el('service').onclick(); };
 el('scan').onclick = () => scan(false);
 el('named').onclick = () => scan(true);
 el('connect').onclick = async () => {
@@ -151,12 +166,108 @@ el('test').onclick=async()=>{
   finally{busy=false;refresh();}
 };
 
+
+const WIDTH=384, MAX_HEIGHT=1024;
+function renderPhoto(){
+  if(!original)return;
+  const canvas=el('photoCanvas');
+  const scale=Math.min(WIDTH/original.naturalWidth,MAX_HEIGHT/original.naturalHeight);
+  const w=Math.max(1,Math.round(original.naturalWidth*scale));
+  const h=Math.max(1,Math.round(original.naturalHeight*scale));
+  canvas.width=WIDTH;canvas.height=h;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle='white';ctx.fillRect(0,0,WIDTH,h);
+  ctx.drawImage(original,Math.floor((WIDTH-w)/2),0,w,h);
+  const src=ctx.getImageData(0,0,WIDTH,h), gray=new Float32Array(WIDTH*h);
+  const b=Number(el('brightness').value), c=Number(el('contrast').value), gain=c>=0?1+c/50:1+c/100;
+  el('brightnessValue').textContent=b;el('contrastValue').textContent=c;
+  for(let i=0;i<gray.length;i++)gray[i]=Math.max(0,Math.min(255,(src.data[4*i]*.2126+src.data[4*i+1]*.7152+src.data[4*i+2]*.0722-128)*gain+128+b));
+  photoRaster=new Uint8Array(48*h);
+  const dither=el('mode').value==='dither';
+  for(let y=0;y<h;y++)for(let x=0;x<WIDTH;x++){
+    const i=y*WIDTH+x,p=gray[i],v=p<128?0:255,e=p-v;
+    if(!v)photoRaster[i>>3]|=128>>(i&7);
+    src.data[4*i]=src.data[4*i+1]=src.data[4*i+2]=v;src.data[4*i+3]=255;
+    if(dither){
+      if(x+1<WIDTH)gray[i+1]+=e*7/16;
+      if(y+1<h){
+        if(x>0)gray[i+WIDTH-1]+=e*3/16;
+        gray[i+WIDTH]+=e*5/16;
+        if(x+1<WIDTH)gray[i+WIDTH+1]+=e/16;
+      }
+    }
+  }
+  ctx.putImageData(src,0,0);
+  el('photoControls').hidden=false;
+  el('photoMessage').textContent='Print size: '+(w/8).toFixed(1)+' × '+(h/8).toFixed(1)+' mm · '+w+' × '+h+' image dots';
+  refresh();
+}
+async function importPhoto(source){
+  if(busy||loadingPhoto)return;
+  loadingPhoto=true;refresh();
+  el('photoMessage').textContent='Opening image…';
+  let url;
+  try{
+    if(source instanceof Blob)url=URL.createObjectURL(source);
+    else url=source;
+    const image=new Image();
+    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(Error('Unable to decode image. Try a JPEG or PNG.'));image.src=url;});
+    if(!image.naturalWidth||!image.naturalHeight)throw Error('Empty image');
+    original=image;renderPhoto();
+  }catch(e){el('photoMessage').textContent=errorText(e);log('Photo import: '+errorText(e));}
+  finally{if(source instanceof Blob && url)URL.revokeObjectURL(url);loadingPhoto=false;refresh();}
+}
+function imageDataFromText(value){
+  const raw=value.trim().replace(/^data:image\/(?:jpeg|jpg|png|webp);base64,/i,'').replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/');
+  if(!raw||raw.length>1200000||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))throw Error('Invalid or oversized encoded image');
+  return 'data:image/jpeg;base64,'+raw;
+}
+async function importText(value){try{await importPhoto(imageDataFromText(value));}catch(e){el('photoMessage').textContent=errorText(e);}}
+el('imageFile').onchange=e=>{const file=e.target.files[0];if(file)importPhoto(file);};
+el('importEncoded').onclick=()=>{const v=el('encoded').value;importText(v);el('encoded').value='';};
+for(const id of ['mode','brightness','contrast'])el(id).oninput=renderPhoto;
+el('resetImage').onclick=()=>{el('mode').value='dither';el('brightness').value=el('contrast').value=0;renderPhoto();};
+async function handleSharedImage(){
+  if(!location.hash.startsWith('#image='))return;
+  const encoded=location.hash.slice(7);
+  try{history.replaceState(null,'',location.pathname+location.search);}catch(e){log('Unable to clear URL fragment');}
+  try{await importText(decodeURIComponent(encoded));}catch(e){el('photoMessage').textContent=errorText(e);}
+}
+window.addEventListener('hashchange',handleSharedImage);
+el('printPhoto').onclick=async()=>{
+  if(busy||!writer||!linked()||!isM02()||!photoRaster)return;
+  const raster=photoRaster.slice(),rows=raster.length/48;
+  busy=true;refresh();el('progress').hidden=false;el('progress').value=0;
+  try{
+    el('status').textContent='Printing photo… Keep Bluefy open.';
+    log('Photo print: '+rows+' rows, '+raster.length+' bytes');
+    // Preserve the M02 prefix, initialisation, 20-byte writes and conservative timing verified on hardware.
+    await writeBytes([0x10,0xff,0xfe,0x01]);await sleep(50);
+    await writeBytes([0x1b,0x40]);await sleep(100);
+    let sent=0;
+    for(let row=0;row<rows;row+=240){
+      const count=Math.min(240,rows-row);
+      await writeBytes([0x1d,0x76,0x30,0,48,0,count&255,count>>8]);
+      const block=raster.subarray(row*48,(row+count)*48);
+      for(let off=0;off<block.length;off+=20){
+        const packet=block.subarray(off,off+20);await writeBytes(packet);await sleep(15);sent+=packet.length;
+        el('progress').value=Math.round(sent/raster.length*100);
+      }
+      await sleep(300);
+    }
+    await writeBytes([0x1b,0x4a,24]);await sleep(500);
+    el('status').textContent='Photo sent — check printer';log('All photo bytes sent');
+  }catch(e){log(errorText(e));el('status').textContent='Print failed — see diagnostics';}
+  finally{busy=false;refresh();}
+};
+
 el('copy').onclick = async () => { try { await navigator.clipboard.writeText(el('log').textContent); el('copy').textContent='Copied'; } catch(e) {log('Copy failed; select and copy the log manually.');} };
 log('Secure context: ' + window.isSecureContext);
 log('Web Bluetooth: ' + Boolean(navigator.bluetooth));
 log('requestDevice: ' + Boolean(navigator.bluetooth && typeof navigator.bluetooth.requestDevice==='function'));
 el('status').textContent= navigator.bluetooth && typeof navigator.bluetooth.requestDevice==='function' ? 'Ready to scan' : 'Web Bluetooth unavailable';
 refresh();
+handleSharedImage();
 </script>
 </body>
 </html>
