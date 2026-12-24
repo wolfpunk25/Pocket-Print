@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Print — Bluetooth test</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;line-height:1.5;background:#f4f3ef;color:#252622;margin:0}main{max-width:520px;margin:0 auto;padding:28px 20px}h1{font-size:2.4rem;letter-spacing:-.07em;margin:0}h2{font-size:1.12rem;margin:0 0 10px}p{margin:0 0 16px}.muted{color:#64665f}.card{background:white;border:1px solid #dedfd7;border-radius:18px;padding:20px;margin-top:18px}button{border:1px solid #d0d2c9;background:white;padding:14px;border-radius:12px;width:100%;font:inherit;font-weight:650;color:inherit;margin-top:8px;cursor:pointer}button.primary{background:#242925;color:white;border-color:#242925}button:disabled{opacity:.45;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f3ef;border-radius:10px;padding:12px;font:12px/1.55 ui-monospace,monospace;min-height:100px}.status{font-weight:650}
+</style>
+</head>
+<body>
+<main>
+<h1>Pocket Print</h1>
+<p class="muted">Bluetooth connection test · Phomemo M02</p>
+<section class="card">
+<h2>Find your printer</h2>
+<p>Switch on your M02 and close the official Phomemo app. Open this page in Bluefy on iPhone or Chrome on Mac.</p>
+<p class="status" id="status" role="status">Checking browser support…</p>
+<button id="scan" class="primary">Scan for all Bluetooth devices</button>
+<button id="named">Scan for M02 / Phomemo</button>
+<button id="connect" disabled>Connect to selected device</button>
+<button id="disconnect" disabled>Disconnect</button>
+</section>
+<section class="card">
+<h2>Diagnostic log</h2>
+<p class="muted">This test does not send any print commands. Images and diagnostics remain on this device.</p>
+<pre id="log" role="log" aria-live="polite"></pre>
+<button id="copy">Copy diagnostic log</button>
+</section>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+let device = null, busy = false;
+function log(message) { el('log').textContent += new Date().toLocaleTimeString() + '  ' + message + '\n'; }
+function errorText(e) { return (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)); }
+function refresh() {
+  const supported = !!(navigator.bluetooth && typeof navigator.bluetooth.requestDevice === 'function');
+  el('scan').disabled = busy || !supported;
+  el('named').disabled = busy || !supported;
+  el('connect').disabled = busy || !device || !!(device.gatt && device.gatt.connected);
+  el('disconnect').disabled = busy || !device || !(device.gatt && device.gatt.connected);
+}
+async function scan(named) {
+  if (busy) return;
+  if (device && device.gatt && device.gatt.connected) { log('Disconnect first, then scan again.'); return; }
+  busy = true; refresh();
+  const opts = named ? {filters:[{namePrefix:'M02'},{namePrefix:'Mr.in'},{namePrefix:'Phomemo'}]} : {acceptAllDevices:true};
+  try {
+    el('status').textContent = 'Waiting for the device picker…';
+    log(named ? 'Requesting printer by name prefix' : 'Requesting all devices (no services or name filters)');
+    device = await navigator.bluetooth.requestDevice(opts);
+    if (!device) throw new Error('No Bluetooth device was returned');
+    const name = device.name || '(unnamed device)';
+    log('Device selected: ' + name);
+    log('GATT available: ' + Boolean(device.gatt));
+    el('status').textContent = 'Selected: ' + name;
+    device.addEventListener('gattserverdisconnected', () => { log('Device disconnected'); el('status').textContent = 'Disconnected'; refresh(); });
+  } catch(e) { log(errorText(e)); el('status').textContent = 'Discovery failed'; }
+  finally { busy = false; refresh(); }
+}
+el('scan').onclick = () => scan(false);
+el('named').onclick = () => scan(true);
+el('connect').onclick = async () => {
+  if (busy || !device) return;
+  busy=true;refresh();
+  try {
+    log('Connecting to ' + (device.name || 'unnamed device'));
+    if (!device.gatt) throw new Error('Device has no GATT API');
+    await device.gatt.connect();
+    log('GATT connection established');
+    el('status').textContent = 'Connected: ' + (device.name || 'unnamed device');
+  } catch(e) { log(errorText(e)); el('status').textContent = 'Connection failed'; }
+  finally { busy=false;refresh(); }
+};
+el('disconnect').onclick = () => { try {device.gatt.disconnect(); log('Disconnect requested'); el('status').textContent = 'Disconnected';} catch(e) {log(errorText(e));} refresh(); };
+el('copy').onclick = async () => { try { await navigator.clipboard.writeText(el('log').textContent); el('copy').textContent='Copied'; } catch(e) {log('Copy failed; select and copy the log manually.');} };
+log('Secure context: ' + window.isSecureContext);
+log('Web Bluetooth: ' + Boolean(navigator.bluetooth));
+log('requestDevice: ' + Boolean(navigator.bluetooth && typeof navigator.bluetooth.requestDevice==='function'));
+el('status').textContent= navigator.bluetooth && typeof navigator.bluetooth.requestDevice==='function' ? 'Ready to scan' : 'Web Bluetooth unavailable';
+refresh();
+</script>
+</body>
+</html>
