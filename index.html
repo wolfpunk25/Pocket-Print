@@ -11,7 +11,7 @@
 <body>
 <main>
 <h1>Pocket Print</h1>
-<p class="muted">Photo printer · Phomemo M02 · v0.3</p>
+<p class="muted">Photo printer · Phomemo M02 · v0.4</p>
 <section class="card">
 <h2>Printer</h2>
 <p class="status" id="status" role="status">Checking browser support…</p>
@@ -36,6 +36,12 @@
 <label for="contrast">Contrast <span id="contrastValue">0</span></label><input id="contrast" type="range" min="-60" max="100" value="0">
 <button id="resetImage">Reset adjustments</button>
 </div>
+<label for="transfer">Bluetooth transfer speed</label>
+<select id="transfer">
+<option value="fast">Fast — 128-byte packets</option>
+<option value="balanced">Balanced — 64-byte packets</option>
+<option value="legacy">Compatibility — original slow transfer</option>
+</select>
 <button id="printPhoto" class="primary" disabled>Print photo</button>
 <progress id="progress" max="100" value="0" hidden aria-label="Print progress"></progress>
 </section>
@@ -69,7 +75,7 @@ function refresh() {
   el('service').disabled = busy || !linked() || !isM02();
   el('test').disabled = busy || !linked() || !writer || !isM02();
   el('printPhoto').disabled = busy || loadingPhoto || !linked() || !writer || !isM02() || !photoRaster;
-  for(const id of ['imageFile','encoded','importEncoded','mode','brightness','contrast','resetImage'])el(id).disabled=busy||loadingPhoto;
+  for(const id of ['imageFile','encoded','importEncoded','mode','brightness','contrast','resetImage','transfer'])el(id).disabled=busy||loadingPhoto;
 }
 async function scan(named, printing=false) {
   if (busy) return;
@@ -136,6 +142,26 @@ async function writeBytes(bytes){
   if(typeof writer.writeValueWithResponse==='function') return writer.writeValueWithResponse(buffer);
   throw Error('No compatible write method');
 }
+function transferProfile(){
+  const selected=el('transfer').value;
+  if(selected==='legacy')return {name:'Compatibility',chunk:20,delay:15,unacknowledged:false};
+  const canFast=writer && writer.properties && writer.properties.writeWithoutResponse && typeof writer.writeValueWithoutResponse==='function';
+  if(!canFast){
+    log('Write without response API unavailable; using verified compatibility transport');
+    return {name:'Compatibility fallback',chunk:20,delay:15,unacknowledged:false};
+  }
+  return selected==='balanced'?{name:'Balanced',chunk:64,delay:30,unacknowledged:true}:{name:'Fast',chunk:128,delay:25,unacknowledged:true};
+}
+async function writeRasterPacket(bytes,profile){
+  if(!linked()||!writer)throw Error('Printer disconnected');
+  if(profile.unacknowledged){
+    await writer.writeValueWithoutResponse(Uint8Array.from(bytes).buffer);
+  }else await writeBytes(bytes);
+  await sleep(profile.delay);
+}
+function describeProfile(profile){
+  return profile.name+': '+profile.chunk+' byte packets, '+profile.delay+' ms gap, '+(profile.unacknowledged?'without response':'with response');
+}
 function testRaster(){
   const canvas=document.createElement('canvas');canvas.width=384;canvas.height=64;
   const ctx=canvas.getContext('2d');
@@ -151,16 +177,17 @@ el('test').onclick=async()=>{
   busy=true;refresh();
   try{
     el('status').textContent='Sending test strip…';
-    const raster=testRaster();
+    const raster=testRaster(), profile=transferProfile(), start=Date.now();
+    log('Transfer: '+describeProfile(profile));
     // M02 protocol facts from DeepCoreSystem/myphomemo (MIT): prefix, ESC/POS raster and paper feed.
     log('Sending M02 prefix and initialisation');
     await writeBytes([0x10,0xff,0xfe,0x01]);await sleep(50);
     await writeBytes([0x1b,0x40]);await sleep(100);
     await writeBytes([0x1d,0x76,0x30,0,48,0,64,0]);
-    log('Sending '+raster.length+' raster bytes (20-byte packets)');
-    for(let i=0;i<raster.length;i+=20){await writeBytes(raster.subarray(i,i+20));await sleep(15);}
+    log('Sending '+raster.length+' raster bytes');
+    for(let i=0;i<raster.length;i+=profile.chunk){await writeRasterPacket(raster.subarray(i,i+profile.chunk),profile);}
     await sleep(300);await writeBytes([0x1b,0x4a,24]);await sleep(500);
-    log('All test bytes sent. Check actual paper output.');
+    log('All test bytes sent in '+((Date.now()-start)/1000).toFixed(1)+' s. Check actual paper output.');
     el('status').textContent='Test sent — check printer';
   }catch(e){log(errorText(e));el('status').textContent='Test print failed';}
   finally{busy=false;refresh();}
@@ -236,28 +263,30 @@ async function handleSharedImage(){
 window.addEventListener('hashchange',handleSharedImage);
 el('printPhoto').onclick=async()=>{
   if(busy||!writer||!linked()||!isM02()||!photoRaster)return;
-  const raster=photoRaster.slice(),rows=raster.length/48;
+  const raster=photoRaster.slice(),rows=raster.length/48, start=Date.now();
+  let sent=0;
   busy=true;refresh();el('progress').hidden=false;el('progress').value=0;
   try{
     el('status').textContent='Printing photo… Keep Bluefy open.';
     log('Photo print: '+rows+' rows, '+raster.length+' bytes');
-    // Preserve the M02 prefix, initialisation, 20-byte writes and conservative timing verified on hardware.
+    const profile=transferProfile();log('Transfer: '+describeProfile(profile));
+    // Preserve the hardware-verified M02 framing; only the raster transport profile changes.
     await writeBytes([0x10,0xff,0xfe,0x01]);await sleep(50);
     await writeBytes([0x1b,0x40]);await sleep(100);
-    let sent=0;
     for(let row=0;row<rows;row+=240){
       const count=Math.min(240,rows-row);
       await writeBytes([0x1d,0x76,0x30,0,48,0,count&255,count>>8]);
       const block=raster.subarray(row*48,(row+count)*48);
-      for(let off=0;off<block.length;off+=20){
-        const packet=block.subarray(off,off+20);await writeBytes(packet);await sleep(15);sent+=packet.length;
+      for(let off=0;off<block.length;off+=profile.chunk){
+        const packet=block.subarray(off,off+profile.chunk);await writeRasterPacket(packet,profile);sent+=packet.length;
         el('progress').value=Math.round(sent/raster.length*100);
       }
       await sleep(300);
+      log('Raster progress: '+sent+'/'+raster.length+' bytes ('+Math.round(sent/raster.length*100)+'%)');
     }
     await writeBytes([0x1b,0x4a,24]);await sleep(500);
-    el('status').textContent='Photo sent — check printer';log('All photo bytes sent');
-  }catch(e){log(errorText(e));el('status').textContent='Print failed — see diagnostics';}
+    el('status').textContent='Photo sent — check printer';log('All photo bytes sent in '+((Date.now()-start)/1000).toFixed(1)+' s');
+  }catch(e){log(errorText(e));log('Stopped at '+sent+'/'+raster.length+' bytes after '+((Date.now()-start)/1000).toFixed(1)+' s');el('status').textContent='Print failed — see diagnostics';}
   finally{busy=false;refresh();}
 };
 
